@@ -1,0 +1,23 @@
+services:
+  # 1. Backend FastAPI Service (Python)
+  - type: web
+    name: cybershield-backend
+    env: python
+    buildCommand: cd backend && pip install -r requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite+aiosqlite:///data/cybershield.db
+      - key: API_KEY
+        value: CYBERSHIELD_SECRET_KEY
+    disk:
+      name: cybershield-db-disk
+      mountPath: /data
+      sizeGB: 1
+
+  # 2. Frontend React static Hosting
+  - type: web
+    name: cybershield-frontend
+    env: static
+    buildCommand: cd frontend && npm install && npm run build
+    staticPublishPath: frontend/dist
