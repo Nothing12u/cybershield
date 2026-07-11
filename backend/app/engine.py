@@ -54,9 +54,14 @@ cache = TransactionHistoryCache()
 import urllib.request
 import json
 
+IP_COORDS_CACHE = {}
+IP_TELEMETRY_CACHE = {}
+
 def ip_to_coords(ip: str) -> Tuple[float, float]:
     """Geolocate public IPs using live IP-API client; falls back to deterministic hash."""
     cleaned_ip = ip.strip() if ip else ""
+    if cleaned_ip in IP_COORDS_CACHE:
+        return IP_COORDS_CACHE[cleaned_ip]
     
     # Exclude private/local ranges for public lookup
     if cleaned_ip and not cleaned_ip.startswith(("127.", "192.168.", "10.", "172.16.", "172.17.", "172.18.", "172.19.", "172.2", "172.3", "::", "localhost")):
@@ -65,7 +70,9 @@ def ip_to_coords(ip: str) -> Tuple[float, float]:
             with urllib.request.urlopen(url, timeout=1.2) as response:
                 data = json.loads(response.read().decode())
                 if data.get("status") == "success":
-                    return float(data.get("lat")), float(data.get("lon"))
+                    res = float(data.get("lat")), float(data.get("lon"))
+                    IP_COORDS_CACHE[cleaned_ip] = res
+                    return res
         except Exception:
             pass # Fall back to hash mapping
             
@@ -75,11 +82,16 @@ def ip_to_coords(ip: str) -> Tuple[float, float]:
     lat = -90.0 + (h % 180000) / 1000.0
     # Longitude: -180 to 180
     lon = -180.0 + ((h // 180000) % 360000) / 1000.0
-    return lat, lon
+    res = lat, lon
+    IP_COORDS_CACHE[cleaned_ip] = res
+    return res
 
 def ip_to_telemetry(ip: str) -> Tuple[float, float, bool, bool]:
     """Geolocate public IPs with proxy & hosting detection fields; falls back to deterministic hash."""
     cleaned_ip = ip.strip() if ip else ""
+    if cleaned_ip in IP_TELEMETRY_CACHE:
+        return IP_TELEMETRY_CACHE[cleaned_ip]
+        
     is_proxy = False
     is_hosting = False
     
@@ -95,7 +107,9 @@ def ip_to_telemetry(ip: str) -> Tuple[float, float, bool, bool]:
                     lon = float(data.get("lon", 0.0))
                     is_proxy = bool(data.get("proxy", False))
                     is_hosting = bool(data.get("hosting", False))
-                    return lat, lon, is_proxy, is_hosting
+                    res = lat, lon, is_proxy, is_hosting
+                    IP_TELEMETRY_CACHE[cleaned_ip] = res
+                    return res
         except Exception:
             pass # Fall back to hash mapping
             
@@ -105,7 +119,9 @@ def ip_to_telemetry(ip: str) -> Tuple[float, float, bool, bool]:
     lat = -90.0 + (h % 180000) / 1000.0
     # Longitude: -180 to 180
     lon = -180.0 + ((h // 180000) % 360000) / 1000.0
-    return lat, lon, is_proxy, is_hosting
+    res = lat, lon, is_proxy, is_hosting
+    IP_TELEMETRY_CACHE[cleaned_ip] = res
+    return res
 
 def haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     """Haversine distance in kilometers."""

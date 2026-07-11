@@ -53,7 +53,7 @@ test.describe('CyberShield Security Operations Center (SOC) Multi-Module E2E Tes
     const graphHeader = page.locator('span:has-text("Association Map")');
     await expect(graphHeader).toBeVisible();
     
-    const timelineHeader = page.locator('span:has-text("Geographic Tracking")');
+    const timelineHeader = page.locator('span:has-text("Geographic Tracking")').first();
     await expect(timelineHeader).toBeVisible();
 
     // 4. Run cross-table evidence correlation query

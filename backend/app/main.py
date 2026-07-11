@@ -130,6 +130,33 @@ manager = ConnectionManager()
 async def on_startup():
     await init_db()
 
+async def register_suspect_if_new(user_id: str, lat: float, lon: float, db: AsyncSession):
+    if not user_id or user_id == "N/A":
+        return
+    # Check if suspect exists in Suspect table
+    stmt = select(Suspect).where(Suspect.id == user_id)
+    res = await db.execute(stmt)
+    exists = res.scalars().first()
+    if not exists:
+        # Create new Suspect
+        new_s = Suspect(
+            id=user_id,
+            name=user_id,
+            alias="Incident POI",
+            status="Active"
+        )
+        db.add(new_s)
+    
+    # Log location for geographic tracking
+    new_loc = LocationLog(
+        suspect_id=user_id,
+        latitude=lat,
+        longitude=lon,
+        source="CCTV Match" if "Surveillance" in str(user_id) else "IP Geolocation"
+    )
+    db.add(new_loc)
+    await db.commit()
+
 # ----------------------------------------------------
 # 1. Evaluate Transaction
 # ----------------------------------------------------
@@ -301,6 +328,8 @@ async def evaluate_transaction(
     
     # Broadcast if High or Critical
     if risk_level in ["High", "Critical"]:
+        # Auto-register suspect
+        await register_suspect_if_new(payload.user_id, lat, lon, db)
         # We must serialize using by_alias=True to follow output contract
         await manager.broadcast_alert(response_data.model_dump(by_alias=True))
         
@@ -320,6 +349,20 @@ async def process_complaint(
     category, risk_score, urgency, reasons, confidence = complaint_classifier.classify_complaint(
         text=payload.description
     )
+    
+    # Query database to count historical complaints for this ID to verify threshold (> 5 required to register as crime)
+    comp_count_stmt = select(Complaint).where(Complaint.user_id == payload.user_id)
+    comp_count_res = await db.execute(comp_count_stmt)
+    complaint_count = len(comp_count_res.scalars().all()) + 1  # Include the current report
+    
+    if complaint_count <= 5:
+        category = "unverified_complaint"
+        risk_score = 0.15
+        urgency = "Low"
+        reasons = [f"Unverified Source: Only {complaint_count}/5 complaints filed against user ID '{payload.user_id}' (threshold not met)"]
+        confidence = 0.95
+    else:
+        reasons.append(f"Confirmed Incident: {complaint_count} complaints registered against user ID '{payload.user_id}' (threshold met)")
     
     # Save complaint in DB
     db_complaint = Complaint(
@@ -363,6 +406,8 @@ async def process_complaint(
     )
     
     if urgency in ["High", "Critical"]:
+        # Auto-register suspect
+        await register_suspect_if_new(payload.user_id, lat, lon, db)
         await manager.broadcast_alert(response_data.model_dump(by_alias=True))
         
     return response_data
@@ -431,6 +476,8 @@ async def inspect_message(
     )
     
     if risk_level in ["High", "Critical"]:
+        # Auto-register suspect
+        await register_suspect_if_new(payload.user_id, lat, lon, db)
         await manager.broadcast_alert(response_data.model_dump(by_alias=True))
         
     return response_data
@@ -481,6 +528,12 @@ async def create_suspect(payload: SuspectCreate, db: AsyncSession = Depends(get_
     )
     return db_suspect
 
+@app.get("/suspects", dependencies=[Depends(get_api_key)])
+async def get_all_suspects(db: AsyncSession = Depends(get_db)):
+    stmt = select(Suspect)
+    res = await db.execute(stmt)
+    return res.scalars().all()
+
 @app.post("/suspect/location", response_model=LocationLog, dependencies=[Depends(get_api_key)])
 async def log_suspect_location(payload: LocationLogCreate, db: AsyncSession = Depends(get_db)):
     db_log = LocationLog(
@@ -493,6 +546,32 @@ async def log_suspect_location(payload: LocationLogCreate, db: AsyncSession = De
     await db.commit()
     await db.refresh(db_log)
     return db_log
+
+@app.post("/suspect/network-edge", dependencies=[Depends(get_api_key)])
+async def create_network_edge(payload: dict, db: AsyncSession = Depends(get_db)):
+    db_edge = NetworkEdge(
+        suspect_id_a=payload["suspect_id_a"],
+        suspect_id_b=payload["suspect_id_b"],
+        relation_type=payload["relation_type"],
+        weight=payload.get("weight", 1.0)
+    )
+    db.add(db_edge)
+    await db.commit()
+    await db.refresh(db_edge)
+    return db_edge
+
+@app.post("/suspect/offense", dependencies=[Depends(get_api_key)])
+async def create_offense_history(payload: dict, db: AsyncSession = Depends(get_db)):
+    db_offense = OffenseHistory(
+        suspect_id=payload["suspect_id"],
+        offense_type=payload["offense_type"],
+        severity=payload.get("severity", "Medium")
+      # Use default date
+    )
+    db.add(db_offense)
+    await db.commit()
+    await db.refresh(db_offense)
+    return db_offense
 
 @app.get("/suspect/{id}/movement-timeline", dependencies=[Depends(get_api_key)])
 async def get_movement_timeline(id: str, db: AsyncSession = Depends(get_db)):

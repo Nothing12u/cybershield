@@ -118,7 +118,7 @@ export default function ThreatMap({ alerts }) {
     <div className="bg-cyber-panel border border-cyber-border rounded-lg p-5 flex flex-col h-[320px] mb-6 relative">
       <h3 className="text-sm font-bold uppercase tracking-wider text-gray-400 mb-3 flex items-center space-x-2">
         <Globe className="h-4.5 w-4.5 text-cyber-accent animate-spin-slow" />
-        <span>Digital Threat Monitoring // Real-Time Global Map (Leaflet GIS)</span>
+        <span>Geographic Tracking (Leaflet Real-Time Map)</span>
       </h3>
       
       <div className="flex-1 relative border border-cyber-border bg-black bg-opacity-40 rounded overflow-hidden">

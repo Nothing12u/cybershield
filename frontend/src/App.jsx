@@ -54,7 +54,8 @@ export default function App() {
       const locations = [
         { suspect_id: 'suspect_01', latitude: 37.7749, longitude: -122.4194, source: 'Cell Tower' },
         { suspect_id: 'suspect_01', latitude: 37.7849, longitude: -122.4094, source: 'IP Geolocation' },
-        { suspect_id: 'suspect_02', latitude: 37.7649, longitude: -122.4294, source: 'Cell Tower' }
+        { suspect_id: 'suspect_02', latitude: 37.7649, longitude: -122.4294, source: 'Cell Tower' },
+        { suspect_id: 'suspect_03', latitude: 37.7549, longitude: -122.4394, source: 'CCTV Match' }
       ];
       for (const loc of locations) {
         await fetch(`${API_BASE}/suspect/location`, {
@@ -63,9 +64,40 @@ export default function App() {
           body: JSON.stringify(loc)
         });
       }
+
+      // 3. Log Network Edges (Relationships)
+      const edges = [
+        { suspect_id_a: 'suspect_01', suspect_id_b: 'suspect_02', relation_type: 'Shared Counterparty', weight: 3.5 },
+        { suspect_id_a: 'suspect_02', suspect_id_b: 'suspect_03', relation_type: 'Phone Link', weight: 4.2 },
+        { suspect_id_a: 'suspect_01', suspect_id_b: 'suspect_03', relation_type: 'Co-mentioned in Complaint', weight: 2.0 }
+      ];
+      for (const edge of edges) {
+        await fetch(`${API_BASE}/suspect/network-edge`, {
+          method: 'POST',
+          headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify(edge)
+        });
+      }
+
+      // 4. Log Offense Histories (Prior Criminal Records)
+      const offenses = [
+        { suspect_id: 'suspect_01', offense_type: 'financial_fraud', severity: 'High' },
+        { suspect_id: 'suspect_01', offense_type: 'phishing', severity: 'Critical' },
+        { suspect_id: 'suspect_02', offense_type: 'hacking', severity: 'Medium' },
+        { suspect_id: 'suspect_03', offense_type: 'ransomware', severity: 'Critical' },
+        { suspect_id: 'suspect_03', offense_type: 'financial_fraud', severity: 'High' }
+      ];
+      for (const off of offenses) {
+        await fetch(`${API_BASE}/suspect/offense`, {
+          method: 'POST',
+          headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify(off)
+        });
+      }
       
       // Trigger risk score calculation/refresh
       fetchSuspectRiskScore();
+      fetchSuspects();
     } catch (err) {
       console.warn('DB seeding skipped (servers offline or already seeded):', err);
     }
@@ -86,8 +118,26 @@ export default function App() {
     }
   };
 
+  const fetchSuspects = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/suspects`, {
+        headers: { 'X-API-Key': apiKey }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.length > 0) {
+          setSuspects(data);
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching suspects:", err);
+    }
+  };
+
   useEffect(() => {
-    seedCistDatabase();
+    seedCistDatabase().then(() => {
+      fetchSuspects();
+    });
   }, []);
 
   useEffect(() => {
@@ -119,6 +169,8 @@ export default function App() {
           setTotalEvents(t => t + 1);
           return [data, ...prev];
         });
+        // Refresh suspects dropdown dynamically when new threat alerts arrive
+        fetchSuspects();
       } catch (err) {
         console.error('Error parsing WS message:', err);
       }
